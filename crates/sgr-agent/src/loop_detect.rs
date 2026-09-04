@@ -196,13 +196,33 @@ impl FrequencyTracker {
         }
     }
 
-    /// Record a value and return the max frequency of any single value in the window.
+    /// Record a value and return **that value's** frequency in the window.
+    ///
+    /// Not the window's maximum, which is what this returned until 4 Sep 2026
+    /// and which attributes one action's repeats to whatever runs next. The
+    /// caller reports the number under the name of the action being checked
+    /// and then declines to execute it, so three repeats of one thing refused
+    /// the following actions — each on its **first** call, each told it had
+    /// "already run 3 times". Measured on a montage agent: six consecutive
+    /// distinct first-time actions (`create`, `add`, `analyze`, `assemble`,
+    /// `export`, `style`) refused that way, no film in 900 seconds. A blocked
+    /// action is itself recorded, so a stuck agent keeps its own window full
+    /// and cannot climb out.
+    ///
+    /// The alternating pattern this tier exists for is unaffected: `cat X` →
+    /// `pwd` → `cat X` → `pwd` → `cat X` reaches 3 on `cat X` **by its own
+    /// count**, which is what both tests below assert.
     fn record(&mut self, value: &str) -> usize {
         self.window.push(value.to_string());
         if self.window.len() > self.window_size {
             self.window.remove(0);
         }
-        self.max_frequency()
+        self.frequency_of(value)
+    }
+
+    /// How many times `value` appears in the current window.
+    fn frequency_of(&self, value: &str) -> usize {
+        self.window.iter().filter(|v| v.as_str() == value).count()
     }
 
     /// Max frequency of any value in the current window.
@@ -543,9 +563,16 @@ mod tests {
         d.check("x");
         d.check("x"); // 3 = warning (consecutive + frequency)
         let status = d.check("y");
-        // Consecutive resets to 1, but frequency window still has 3 x's → max is 3
-        assert_eq!(status, LoopStatus::Warning(3));
+        // Both tiers reset for a value that has not been seen. This asserted
+        // `Warning(3)` until 4 Sep 2026 — "the frequency window still has 3
+        // x's → max is 3" — which is the defect `FrequencyTracker::record`
+        // was fixed for: `y` has never run, and was being refused as a repeat
+        // of `x`, under its own name and with `x`'s count.
+        assert_eq!(status, LoopStatus::Ok);
         assert_eq!(d.exact_count(), 1); // consecutive reset
+        // The window still holds the three x's, and still says so when asked
+        // about x — the tier keeps working, it just stops charging strangers.
+        assert_eq!(d.check("x"), LoopStatus::Warning(4));
     }
 
     // --- Category (semantic) detection ---
