@@ -358,6 +358,12 @@ pub struct LlmConfig {
     /// Default: true for Responses API (Oxide backend), ignored for Chat/genai/CLI.
     #[serde(default = "default_websocket")]
     pub websocket: bool,
+    /// Per-request timeout in seconds for the oxide clients. `None` keeps
+    /// `http_client::REQUEST_TIMEOUT_SECS` — right for an agent's short turns.
+    /// A caller asking for one long structured answer (a whole cut script)
+    /// sets more, instead of every client waiting that long.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
 }
 
 fn default_websocket() -> bool {
@@ -390,6 +396,7 @@ impl Default for LlmConfig {
             cache_ttl: None,
             pin_provider: None,
             websocket: default_websocket(),
+            timeout_secs: None,
         }
     }
 }

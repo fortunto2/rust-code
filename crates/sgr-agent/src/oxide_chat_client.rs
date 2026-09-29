@@ -125,8 +125,11 @@ impl OxideChatClient {
             return Err(SgrError::Schema("No API key for oxide chat client".into()));
         }
 
-        let mut client_config =
-            ClientConfig::new(&api_key).timeout_secs(crate::http_client::REQUEST_TIMEOUT_SECS);
+        let mut client_config = ClientConfig::new(&api_key).timeout_secs(
+            config
+                .timeout_secs
+                .unwrap_or(crate::http_client::REQUEST_TIMEOUT_SECS),
+        );
         if let Some(ref url) = config.base_url {
             client_config = client_config.base_url(url.clone());
         }
