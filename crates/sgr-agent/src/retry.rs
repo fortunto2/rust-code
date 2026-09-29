@@ -30,10 +30,21 @@ impl Default for RetryConfig {
     }
 }
 
+/// A quota that resets tomorrow, not in a minute: Google's `…PerDay…` quota
+/// id, OpenAI's `insufficient_quota`. Retrying one only spends what is left —
+/// five retries of a Gemini free-tier 429 burned a model's whole day (20
+/// requests) in four minutes (29 Sep 2026).
+pub fn is_exhausted_quota(text: &str) -> bool {
+    text.contains("PerDay") || text.contains("insufficient_quota")
+}
+
 /// Determine if an error is retryable (transient: rate limit, timeout, server errors).
 pub fn is_retryable(err: &SgrError) -> bool {
     match err {
-        SgrError::RateLimit { .. } => true,
+        SgrError::RateLimit { info, .. } => {
+            !info.message.as_deref().is_some_and(is_exhausted_quota)
+        }
+        SgrError::Api { body, .. } if is_exhausted_quota(body) => false,
         SgrError::EmptyResponse => true,
         // reqwest::Error — retryable if timeout or connect error
         SgrError::Http(e) => e.is_timeout() || e.is_connect() || e.is_request(),
@@ -379,6 +390,28 @@ mod tests {
         assert!(is_retryable(&SgrError::Api {
             status: 429,
             body: "rate limit".into()
+        }));
+    }
+
+    #[test]
+    fn a_daily_quota_is_not_retried() {
+        let body = r#"{"error":{"code":429,"details":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}}"#;
+        assert!(!is_retryable(&SgrError::Api {
+            status: 429,
+            body: body.into()
+        }));
+        assert!(!is_retryable(&SgrError::Api {
+            status: 0,
+            body: format!("API error (status 429): {body}")
+        }));
+        assert!(!is_retryable(&SgrError::from_api_response(
+            429,
+            r#"{"error":{"type":"insufficient_quota","message":"insufficient_quota"}}"#.into()
+        )));
+        let per_minute = r#"{"error":{"code":429,"details":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel"}]}}"#;
+        assert!(is_retryable(&SgrError::Api {
+            status: 429,
+            body: per_minute.into()
         }));
     }
 
