@@ -382,8 +382,25 @@ impl OxideClient {
         use openai_oxide::types::responses::ResponseInput;
 
         let mut items: Vec<Value> = Vec::new();
+        // Images the run of tool outputs attached (read_image), sent as one
+        // user turn after the run: between two function_call_outputs of one
+        // parallel call they would split it.
+        let mut pending: Vec<crate::types::ImagePart> = Vec::new();
+        let flush = |pending: &mut Vec<crate::types::ImagePart>, items: &mut Vec<Value>| {
+            if !pending.is_empty() {
+                items.push(serde_json::json!({
+                    "type": "message",
+                    "role": "user",
+                    "content": multimodal::responses_parts("The image(s) the tool above attached.", pending),
+                }));
+                pending.clear();
+            }
+        };
 
         for msg in messages {
+            if msg.role != Role::Tool {
+                flush(&mut pending, &mut items);
+            }
             match msg.role {
                 Role::Tool => {
                     if let Some(ref call_id) = msg.tool_call_id {
@@ -393,15 +410,7 @@ impl OxideClient {
                             "output": msg.content
                         }));
                     }
-                    // A function_call_output carries text; the images a tool
-                    // attached (read_image) follow as the next user turn.
-                    if !msg.images.is_empty() {
-                        items.push(serde_json::json!({
-                            "type": "message",
-                            "role": "user",
-                            "content": multimodal::responses_parts("The image(s) the tool above attached.", &msg.images),
-                        }));
-                    }
+                    pending.extend(msg.images.iter().cloned());
                 }
                 Role::System => {
                     items.push(serde_json::json!({
@@ -432,6 +441,8 @@ impl OxideClient {
                 }
             }
         }
+
+        flush(&mut pending, &mut items);
 
         let mut req = ResponseCreateRequest::new(&self.model);
         if !items.is_empty() {
@@ -1065,6 +1076,35 @@ mod tests {
                 "prev={prev:?}: {s}"
             );
         }
+    }
+
+    #[test]
+    fn parallel_tool_images_follow_the_whole_run_of_outputs() {
+        let config = LlmConfig::with_key("sk-test", "gpt-5.4");
+        let client = OxideClient::from_config(&config).unwrap();
+        let img = |d: &str| ImagePart {
+            data: d.into(),
+            mime_type: "image/jpeg".into(),
+        };
+        let messages = vec![
+            Message::tool_with_images("call_1", "{}", vec![img("AAAA")]),
+            Message::tool_with_images("call_2", "{}", vec![img("BBBB")]),
+        ];
+        let req = client.build_request(&messages, None, Some("resp_prev"));
+        let v = serde_json::to_value(req.input.as_ref().unwrap()).unwrap();
+        let types: Vec<&str> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["type"].as_str().unwrap_or(""))
+            .collect();
+        assert_eq!(
+            types,
+            ["function_call_output", "function_call_output", "message"],
+            "{v}"
+        );
+        let last = v[2].to_string();
+        assert!(last.contains("AAAA") && last.contains("BBBB"), "{last}");
     }
 
     #[test]
