@@ -168,82 +168,112 @@ impl OxideChatClient {
             .iter()
             .flat_map(|m| m.tool_calls.iter().map(|tc| tc.id.as_str()))
             .collect();
-        let result: Vec<ChatCompletionMessageParam> = messages
-            .iter()
-            .map(|m| match m.role {
-                Role::System => ChatCompletionMessageParam::System {
-                    content: m.content.clone(),
+        let one = |m: &Message| match m.role {
+            Role::System => ChatCompletionMessageParam::System {
+                content: m.content.clone(),
+                name: None,
+            },
+            Role::User => {
+                // Multimodal (text + image) if the caller attached images;
+                // otherwise plain text. `chat_parts` is the same helper the
+                // legacy `OpenAIClient` uses — identical wire shape.
+                let content = if m.images.is_empty() {
+                    UserContent::Text(m.content.clone())
+                } else {
+                    UserContent::Parts(multimodal::chat_parts(&m.content, &m.images))
+                };
+                ChatCompletionMessageParam::User {
+                    content,
                     name: None,
-                },
-                Role::User => {
-                    // Multimodal (text + image) if the caller attached images;
-                    // otherwise plain text. `chat_parts` is the same helper the
-                    // legacy `OpenAIClient` uses — identical wire shape.
-                    let content = if m.images.is_empty() {
-                        UserContent::Text(m.content.clone())
+                }
+            }
+            Role::Assistant => {
+                let tc = if m.tool_calls.is_empty() {
+                    None
+                } else {
+                    Some(
+                        m.tool_calls
+                            .iter()
+                            .map(|tc| openai_oxide::types::chat::ToolCall {
+                                id: tc.id.clone(),
+                                type_: "function".into(),
+                                function: openai_oxide::types::chat::FunctionCall {
+                                    name: tc.name.clone(),
+                                    arguments: tc.arguments.to_string(),
+                                },
+                            })
+                            .collect(),
+                    )
+                };
+                ChatCompletionMessageParam::Assistant {
+                    content: if m.content.is_empty() {
+                        None
                     } else {
-                        UserContent::Parts(multimodal::chat_parts(&m.content, &m.images))
+                        Some(m.content.clone())
+                    },
+                    name: None,
+                    tool_calls: tc,
+                    refusal: None,
+                }
+            }
+            Role::Tool => {
+                let cid = m.tool_call_id.as_deref().unwrap_or("");
+                if !cid.is_empty() && offered_ids.contains(cid) {
+                    ChatCompletionMessageParam::Tool {
+                        content: m.content.clone(),
+                        tool_call_id: cid.to_string(),
+                    }
+                } else {
+                    // Orphan tool result — no assistant tool_call to pair
+                    // with. As a user message the model actually sees it,
+                    // images included (the Tool wire shape carries none).
+                    let text = format!("[tool result]\n{}", m.content);
+                    let content = if m.images.is_empty() {
+                        UserContent::Text(text)
+                    } else {
+                        UserContent::Parts(multimodal::chat_parts(&text, &m.images))
                     };
                     ChatCompletionMessageParam::User {
                         content,
                         name: None,
                     }
                 }
-                Role::Assistant => {
-                    let tc = if m.tool_calls.is_empty() {
-                        None
-                    } else {
-                        Some(
-                            m.tool_calls
-                                .iter()
-                                .map(|tc| openai_oxide::types::chat::ToolCall {
-                                    id: tc.id.clone(),
-                                    type_: "function".into(),
-                                    function: openai_oxide::types::chat::FunctionCall {
-                                        name: tc.name.clone(),
-                                        arguments: tc.arguments.to_string(),
-                                    },
-                                })
-                                .collect(),
-                        )
-                    };
-                    ChatCompletionMessageParam::Assistant {
-                        content: if m.content.is_empty() {
-                            None
-                        } else {
-                            Some(m.content.clone())
-                        },
-                        name: None,
-                        tool_calls: tc,
-                        refusal: None,
-                    }
-                }
-                Role::Tool => {
-                    let cid = m.tool_call_id.as_deref().unwrap_or("");
-                    if !cid.is_empty() && offered_ids.contains(cid) {
-                        ChatCompletionMessageParam::Tool {
-                            content: m.content.clone(),
-                            tool_call_id: cid.to_string(),
-                        }
-                    } else {
-                        // Orphan tool result — no assistant tool_call to pair
-                        // with. As a user message the model actually sees it,
-                        // images included (the Tool wire shape carries none).
-                        let text = format!("[tool result]\n{}", m.content);
-                        let content = if m.images.is_empty() {
-                            UserContent::Text(text)
-                        } else {
-                            UserContent::Parts(multimodal::chat_parts(&text, &m.images))
-                        };
-                        ChatCompletionMessageParam::User {
-                            content,
-                            name: None,
-                        }
-                    }
-                }
-            })
-            .collect();
-
+            }
+        };
+        // The tool wire shape carries no images, so what a paired tool
+        // attached (read_image) follows as one user message after the run of
+        // tool results — between two of them would break the pairing. They
+        // were dropped: an agent scored frames it never saw (15 Oct 2026).
+        let is_paired = |m: &Message| {
+            m.role == Role::Tool
+                && m.tool_call_id
+                    .as_deref()
+                    .is_some_and(|c| !c.is_empty() && offered_ids.contains(c))
+        };
+        let mut result = Vec::with_capacity(messages.len());
+        let mut pending: Vec<crate::types::ImagePart> = Vec::new();
+        let flush = |pending: &mut Vec<crate::types::ImagePart>,
+                     result: &mut Vec<ChatCompletionMessageParam>| {
+            if !pending.is_empty() {
+                result.push(ChatCompletionMessageParam::User {
+                    content: UserContent::Parts(multimodal::chat_parts(
+                        "The image(s) the tool above attached.",
+                        pending,
+                    )),
+                    name: None,
+                });
+                pending.clear();
+            }
+        };
+        for m in messages {
+            if !is_paired(m) {
+                flush(&mut pending, &mut result);
+            } else {
+                pending.extend(m.images.iter().cloned());
+            }
+            result.push(one(m));
+        }
+        flush(&mut pending, &mut result);
         result
     }
 
@@ -605,6 +635,41 @@ mod tests {
             },
             other => panic!("orphan tool must be sent as user, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_paired_tools_images_follow_the_run_of_tool_results() {
+        let mut assistant = Message::assistant("");
+        assistant.tool_calls = ["call_1", "call_2"]
+            .iter()
+            .map(|id| ToolCall {
+                id: (*id).into(),
+                name: "read_image".into(),
+                arguments: serde_json::json!({}),
+            })
+            .collect();
+        let img = |d: &str| crate::types::ImagePart {
+            data: d.into(),
+            mime_type: "image/jpeg".into(),
+        };
+        let msgs = vec![
+            Message::user("audit"),
+            assistant,
+            Message::tool_with_images("call_1", "{}", vec![img("AAAA")]),
+            Message::tool_with_images("call_2", "{}", vec![img("BBBB")]),
+        ];
+        let built = client().build_messages(&msgs);
+        assert_eq!(built.len(), 5, "{built:?}");
+        assert!(matches!(built[2], ChatCompletionMessageParam::Tool { .. }));
+        assert!(
+            matches!(built[3], ChatCompletionMessageParam::Tool { .. }),
+            "no user between tool results"
+        );
+        let s = serde_json::to_string(&built[4]).unwrap();
+        assert!(
+            s.contains("AAAA") && s.contains("BBBB"),
+            "both images, after the run: {s}"
+        );
     }
 
     #[test]

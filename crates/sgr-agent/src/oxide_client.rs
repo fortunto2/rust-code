@@ -295,9 +295,16 @@ impl OxideClient {
                 Role::Tool => {
                     // Clean format — no "[Tool result for ...]" prefix.
                     // The assistant message above already has the action name.
+                    // A tool's images (read_image) ride in the same message.
+                    let content = if msg.images.is_empty() {
+                        Value::String(msg.content.clone())
+                    } else {
+                        serde_json::to_value(multimodal::responses_parts(&msg.content, &msg.images))
+                            .unwrap_or_else(|_| Value::String(msg.content.clone()))
+                    };
                     input_items.push(ResponseInputItem {
                         role: openai_oxide::types::common::Role::User,
-                        content: Value::String(msg.content.clone()),
+                        content,
                     });
                 }
             }
@@ -384,6 +391,15 @@ impl OxideClient {
                             "type": "function_call_output",
                             "call_id": call_id,
                             "output": msg.content
+                        }));
+                    }
+                    // A function_call_output carries text; the images a tool
+                    // attached (read_image) follow as the next user turn.
+                    if !msg.images.is_empty() {
+                        items.push(serde_json::json!({
+                            "type": "message",
+                            "role": "user",
+                            "content": multimodal::responses_parts("The image(s) the tool above attached.", &msg.images),
                         }));
                     }
                 }
@@ -1019,6 +1035,36 @@ mod tests {
             s.contains("data:image/jpeg;base64,AAAA"),
             "missing data URL: {s}"
         );
+    }
+
+    /// A tool's images reach the model on both request paths. They were
+    /// dropped: `Role::Tool` became text only, so an agent "scoring" frames
+    /// from `read_image` on gpt-5.4-mini never saw a pixel — one run said so,
+    /// the others invented a score (VG audit-only, 15 Oct 2026).
+    #[test]
+    fn a_tool_results_images_reach_the_model() {
+        let config = LlmConfig::with_key("sk-test", "gpt-5.4");
+        let client = OxideClient::from_config(&config).unwrap();
+        let img = ImagePart {
+            data: "CCCC".into(),
+            mime_type: "image/jpeg".into(),
+        };
+        let messages = vec![
+            Message::user("audit it"),
+            Message::tool_with_images("call_1", "{\"attached\": true}", vec![img]),
+        ];
+        for prev in [None, Some("resp_prev")] {
+            let req = client.build_request(&messages, None, prev);
+            let s = serde_json::to_string(req.input.as_ref().unwrap()).unwrap();
+            assert!(
+                s.contains("input_image"),
+                "prev={prev:?}: image dropped: {s}"
+            );
+            assert!(
+                s.contains("data:image/jpeg;base64,CCCC"),
+                "prev={prev:?}: {s}"
+            );
+        }
     }
 
     #[test]
