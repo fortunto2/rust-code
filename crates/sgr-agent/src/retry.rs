@@ -20,6 +20,17 @@ pub struct RetryConfig {
     pub max_delay_ms: u64,
 }
 
+impl RetryConfig {
+    /// The default policy with the caller's retry count, when it set one.
+    pub fn for_llm(config: &crate::types::LlmConfig) -> Self {
+        let mut r = Self::default();
+        if let Some(n) = config.max_retries {
+            r.max_retries = n;
+        }
+        r
+    }
+}
+
 impl Default for RetryConfig {
     fn default() -> Self {
         Self {
@@ -445,5 +456,21 @@ mod tests {
 
         let d10 = delay_for_attempt(10, &config, &err);
         assert!(d10.as_millis() <= 5500); // max + jitter
+    }
+}
+
+#[cfg(test)]
+mod llm_config_retries {
+    use super::RetryConfig;
+    use crate::types::LlmConfig;
+
+    #[test]
+    fn a_caller_can_lower_the_retries_and_the_default_stays_five() {
+        assert_eq!(RetryConfig::for_llm(&LlmConfig::default()).max_retries, 5);
+        let long = LlmConfig {
+            max_retries: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(RetryConfig::for_llm(&long).max_retries, 1);
     }
 }

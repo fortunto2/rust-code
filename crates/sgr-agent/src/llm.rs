@@ -14,7 +14,7 @@
 //! ```
 
 use crate::client::LlmClient;
-use crate::retry::RetryClient;
+use crate::retry::{RetryClient, RetryConfig};
 use crate::schema::response_schema_for;
 use crate::tool::ToolDef;
 use crate::types::{LlmConfig, Message, SgrError, ToolCall};
@@ -84,7 +84,9 @@ impl Llm {
         {
             tracing::debug!(model = %config.model, backend = "oxide-chat", "Llm backend selected (Chat Completions)");
             return Self {
-                inner: Backend::OxideChat(RetryClient::new(client)),
+                inner: Backend::OxideChat(
+                    RetryClient::new(client).with_config(RetryConfig::for_llm(config)),
+                ),
             };
         }
 
@@ -92,7 +94,9 @@ impl Llm {
             Ok(client) => {
                 tracing::debug!(model = %config.model, backend = "oxide", "Llm backend selected");
                 Self {
-                    inner: Backend::Oxide(RetryClient::new(client)),
+                    inner: Backend::Oxide(
+                        RetryClient::new(client).with_config(RetryConfig::for_llm(config)),
+                    ),
                 }
             }
             Err(_e) => {

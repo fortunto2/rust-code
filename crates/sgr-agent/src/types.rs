@@ -364,6 +364,13 @@ pub struct LlmConfig {
     /// sets more, instead of every client waiting that long.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
+    /// How many times a transient failure is retried (`None` = the
+    /// `RetryConfig` default, 5). A timeout is one of them, so a caller that
+    /// raises `timeout_secs` for one long answer should lower this: five
+    /// retries turned a 300 s ceiling into 30 min a call, and `vg direct`
+    /// hung 74 min over three rounds (15 Oct 2026).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_retries: Option<usize>,
 }
 
 fn default_websocket() -> bool {
@@ -397,6 +404,7 @@ impl Default for LlmConfig {
             pin_provider: None,
             websocket: default_websocket(),
             timeout_secs: None,
+            max_retries: None,
         }
     }
 }
