@@ -73,6 +73,9 @@ pub fn synthesize_finish_if_empty(calls: &mut Vec<ToolCall>, content: &str) {
 }
 
 /// Inject schema into messages: append to existing system message or prepend a new one.
+/// Only the gemini / openai client impls use it; without those features it
+/// is dead in the build every downstream crate sees a warning for.
+#[cfg(any(feature = "gemini", feature = "openai", test))]
 fn inject_schema(messages: &[Message], schema: &Value) -> Vec<Message> {
     let schema_hint = format!(
         "\n\nRespond with valid JSON matching this schema:\n{}\n\nDo NOT wrap in markdown code blocks. Output raw JSON only.",
