@@ -3,9 +3,9 @@
 [![Crates.io](https://img.shields.io/crates/v/sgr-agent-tools)](https://crates.io/crates/sgr-agent-tools)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-14 reusable file-system tools + 2 backends for [sgr-agent](https://crates.io/crates/sgr-agent) AI agents.
+16 reusable tools (13 always available, 3 behind features) + 2 backends for [sgr-agent](https://crates.io/crates/sgr-agent) AI agents.
 
-All tools are generic over `FileBackend` — implement it once for your runtime and get battle-tested tools out of the box.
+The file tools are generic over `FileBackend` — implement it once for your runtime and get battle-tested tools out of the box.
 
 ## Tools
 
@@ -23,14 +23,17 @@ All tools are generic over `FileBackend` — implement it once for your runtime 
 | 8 | `MkDirTool` | Create directory (deferred) |
 | 9 | `MoveTool` | Move/rename file (deferred) |
 | 10 | `FindTool` | Find by name pattern (deferred) |
+| 11 | `CopyTool` | Copy a text file (line endings become `\n`) |
+| 12 | `PrependTool` | Prepend a header to a text file without retyping the body |
+| 13 | `UpdatePlanTool` | Task plan checklist, saved to `plan.md` |
 
 ### Optional (feature-gated)
 
 | # | Tool | Feature | Description |
 |---|------|---------|-------------|
-| 11 | `EvalTool` | `eval` | JavaScript via Boa engine |
-| 12 | `ShellTool` | `shell` | Shell command execution |
-| 13 | `ApplyPatchTool` | `patch` | Codex-compatible diff DSL editing |
+| 14 | `EvalTool` | `eval` | JavaScript via Boa engine |
+| 15 | `ShellTool` | `shell` | Shell command execution |
+| 16 | `ApplyPatchTool` | `patch` | Codex-compatible diff DSL editing |
 
 ### Backends
 
@@ -177,7 +180,7 @@ See [rc-cli skills](https://github.com/fortunto2/rust-code/tree/master/skills) f
 
 | Feature | Default | Adds |
 |---------|---------|------|
-| (none) | yes | 10 core tools + MockFs |
+| (none) | yes | 13 core tools + MockFs |
 | `eval` | no | EvalTool (Boa JS, ~5MB) |
 | `shell` | no | ShellTool (tokio::process) |
 | `patch` | no | ApplyPatchTool (Codex DSL) |

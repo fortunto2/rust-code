@@ -2,7 +2,7 @@
 name = "sgr-agent"
 version = "0.7.12"
 edition = "2024"
-description = "SGR LLM client + agent framework — structured output, function calling, agent loop, 3 agent variants"
+description = "SGR LLM client + agent framework — structured output, function calling, agent loop, 5 agent variants"
 license = "MIT"
 repository = "https://github.com/fortunto2/rust-code"
 keywords = ["llm", "structured-output", "function-calling", "sgr", "gemini"]

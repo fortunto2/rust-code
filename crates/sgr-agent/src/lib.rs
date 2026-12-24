@@ -13,7 +13,8 @@
 //! - **Tool trait** — define tools with typed args + async execute
 //! - **ToolRegistry** — ordered collection, case-insensitive lookup, fuzzy resolve
 //! - **Agent trait** — decides what tools to call given conversation history
-//! - **3 agent variants**: SgrAgent (structured output), ToolCallingAgent (native FC), FlexibleAgent (text parse)
+//! - **5 agent variants**: SgrAgent (structured output), ToolCallingAgent (native FC), FlexibleAgent (text parse),
+//!   HybridAgent (reasoning call, then action call), PlanningAgent (under `run_loop`, only allowed and system tools)
 //! - **Agent loop** — decide → execute → feed back, with 3-tier loop detection
 //! - **Progressive discovery** — filter tools by relevance (TF-IDF scoring)
 

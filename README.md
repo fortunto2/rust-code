@@ -52,7 +52,7 @@ rust-code -p "improve yourself" --evolve           # self-evolution mode
 
 - **Interactive TUI** — chat UI built with `ratatui` and `crossterm`
 - **SGR agent loop** — typed tool execution with fallback chain (Gemini Pro → Flash → Flash Lite)
-- **22 built-in tools** — file read/write/edit/patch, bash (fg + bg), search, git, memory, tasks, agent swarm, MCP, OpenAPI
+- **28 built-in tools** — file read/write/edit/patch, bash (fg + bg), search, git, memory, tasks, agent swarm, MCP, OpenAPI
 - **Agent swarm** — spawn child agents with roles, wait/cancel, parallel task execution
 - **Task management** — persistent kanban board via `.tasks/*.md`
 - **Fuzzy file search** (`Ctrl+P`) — fast file navigation with `nucleo` and live file preview
@@ -377,15 +377,20 @@ rust-code -p "improve your error handling" --evolve
 
 ## Development
 
-The workspace consists of 5 crates:
+The workspace lists 8 crates; two forks sit beside them under `crates/`:
 
 | Crate | What |
 |-------|------|
-| `rc-cli` | Main binary — TUI, headless mode, 22 tools, agent loop |
-| `sgr-agent` | LLM client + agent framework + session/memory/tools/providers/OpenAPI |
+| `rc-cli` | Main binary — TUI, headless mode, 28 tools, agent loop |
+| `sgr-agent` | LLM client + agent framework + session/memory/providers/OpenAPI |
+| `sgr-agent-core` | Core types: `Tool` and `FileBackend` traits, `ToolDef`, `AgentContext`, schema helpers |
+| `sgr-agent-tools` | 16 reusable tools; the file ones are generic over `FileBackend` |
 | `sgr-agent-tui` | Shared TUI shell — chat panel, fuzzy picker, focus system |
 | `solograph` | MCP server for code intelligence |
-| `genai` | Local fork of rust-genai — multi-provider LLM client |
+| `sgr-agent-ml` | ONNX embeddings, centroid classifier, k-NN store |
+| `autoresearch` | Prompt optimization loop |
+| `llm-json` (fork) | Repairs malformed JSON from LLMs, used by `sgr-agent` and `sgr-agent-tools` |
+| `genai` (fork) | rust-genai, excluded from the workspace; `sgr-agent` uses the published crate behind its `genai` feature |
 
 ```bash
 make build    # dev build
@@ -402,7 +407,7 @@ make help     # show all targets
 | What | Crate / Link |
 |------|-------------|
 | Agent architecture | [Schema-Guided Reasoning (SGR)](https://abdullin.com/schema-guided-reasoning/) — typed tool dispatch via union types |
-| LLM client | [rust-genai](https://github.com/jeremychone/rust-genai) (local fork) — multi-provider Rust client (Gemini, OpenAI, Anthropic, Ollama, etc.) |
+| LLM client | `sgr-agent`: [openai-oxide](https://crates.io/crates/openai-oxide) for OpenAI and compatible APIs, its own Gemini client, and [rust-genai](https://github.com/jeremychone/rust-genai) behind the optional `genai` feature |
 | TUI framework | [Ratatui](https://github.com/ratatui/ratatui) + [Crossterm](https://github.com/crossterm-rs/crossterm) |
 | Text input | [tui-textarea](https://github.com/rhysd/tui-textarea) |
 | Fuzzy search | [Nucleo](https://github.com/helix-editor/nucleo) (from Helix editor) |
@@ -427,11 +432,11 @@ Release artifacts (Linux x86_64 + macOS aarch64) are published on GitHub when yo
 |---|---|---|---|---|---|
 | **Language** | Rust | TypeScript | Rust | TypeScript | Python |
 | **LLM providers** | Gemini, OpenAI, Anthropic, Vertex, Ollama, OpenRouter | Anthropic only | Anthropic (+ OpenAI via [openai-oxide](https://crates.io/crates/openai-oxide)) | OpenAI only | Multi-provider |
-| **Agent variants** | 6 (structured, tool-calling, flexible, hybrid, planning, clarification) | 1 | 1 | 1 | 1 |
+| **Agent variants** | 5 (structured, tool-calling, flexible, hybrid, planning) | 1 | 1 | 1 | 1 |
 | **Loop detection** | 4-tier (exact, semantic, output stagnation, frequency churn) | Unknown | None | None | None |
 | **Context compaction** | LLM-based + incremental | LLM-based | Heuristic (no LLM) | Sliding window | Repo map |
 | **Memory** | JSONL typed entries + GC + token budget | File-based | None | None | Repo map |
-| **Tools** | 27+ with fuzzy matching | 20+ | 19 | ~10 | Edit/shell |
+| **Tools** | 28 with fuzzy matching | 20+ | 19 | ~10 | Edit/shell |
 | **MCP support** | Yes (rmcp) | Yes | Yes (stdio) | Yes | No |
 | **OpenAPI → Tool** | 11 pre-configured APIs + APIs.guru (2800+) | No | No | No | No |
 | **Background tasks** | Yes (tmux) | No | No | No | No |

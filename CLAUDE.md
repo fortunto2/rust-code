@@ -12,9 +12,9 @@ AI-powered terminal coding agent written in Rust.
 
 ## Architecture
 - `crates/sgr-agent-core/` — minimal core: Tool trait, FileBackend trait, AgentContext (typed store), ToolError (5 variants), schema (6 deps)
-- `crates/sgr-agent-tools/` — 14 tools + LocalFs + MockFs, generic over `FileBackend` trait (shell, apply_patch, indentation read, eval)
+- `crates/sgr-agent-tools/` — 16 tools + LocalFs + MockFs, the file tools generic over the `FileBackend` trait (shell, apply_patch, indentation read, eval)
 - `crates/sgr-agent/` — LLM client + agent framework + session/memory/providers/OpenAPI (re-exports core + tools)
-- `crates/rc-cli/` — main binary: TUI (app.rs), headless mode (main.rs), agent loop (agent.rs), 27 tools (backend.rs + tools/)
+- `crates/rc-cli/` — main binary: TUI (app.rs), headless mode (main.rs), agent loop (agent.rs), 28 tools (backend.rs + tools/)
 - `crates/sgr-agent-tui/` — shared TUI shell: chat panel, streaming, agent loop integration, fuzzy picker
 - `crates/solograph/` — MCP server for code intelligence
 - `crates/genai/` — local fork of rust-genai (multi-provider LLM client: Gemini, OpenAI, Anthropic, Ollama, etc.)
@@ -25,7 +25,7 @@ sgr-agent-core 0.2      <- Tool, FileBackend, AgentContext (typed store), ToolEr
     ^              ^
 sgr-agent-tools    sgr-agent 0.7
 0.4                LLM framework + parallel tool execution
-14 tools +         re-exports core + optional tools
+16 tools +         re-exports core + optional tools
 LocalFs + MockFs        ^
                    rc-cli, agent-bit, souffleur, video-analyzer
 ```
@@ -34,16 +34,16 @@ Agent loop: user message → Agent::decide() → model returns `Decision { situa
 
 ## sgr-agent Framework
 - **Core** (`sgr-agent-core`): `Tool` trait, `ToolOutput`, `ToolError`, `AgentContext`, `ToolDef`, `json_schema_for`
-- **Tools** (`sgr-agent-tools`, or `sgr-agent` feature `"tools"`): 14 file-system tools generic over `FileBackend`:
-  - Core: `ReadTool` (+ indentation mode), `WriteTool` (JSON repair), `DeleteTool` (batch), `SearchTool` (smart), `ListTool`, `TreeTool`, `ReadAllTool`
-  - Deferred: `MkDirTool`, `MoveTool`, `FindTool`
+- **Tools** (`sgr-agent-tools`, or `sgr-agent` feature `"tools"`): 16 tools, the file ones generic over `FileBackend`:
+  - Core: `ReadTool` (+ indentation mode), `WriteTool` (JSON repair), `DeleteTool` (batch), `SearchTool` (smart), `ListTool`, `TreeTool`, `ReadAllTool`, `CopyTool`, `PrependTool`, `UpdatePlanTool`
+  - Usually deferred: `MkDirTool`, `MoveTool`, `FindTool`
   - Optional: `EvalTool` (`"eval"`), `ShellTool` (`"shell"`), `ApplyPatchTool` (`"patch"` — Codex-compatible diff DSL)
   - All-in-one: `"tools-all"` enables eval + shell + patch
 - **LLM Client**: `GeminiClient`, `OpenAIClient` — structured output + function calling + flexible parse
 - **Agent framework** (`feature = "agent"`):
   - `Tool` trait → `ToolRegistry` (builder, case-insensitive lookup, fuzzy resolve)
   - `Agent` trait → `Decision { situation, task, tool_calls, completed }`
-  - 6 variants: `SgrAgent` (structured output), `ToolCallingAgent` (native FC), `FlexibleAgent` (text parse), `HybridAgent` (2-phase), `Clarification`, `Planning`
+  - 5 variants: `SgrAgent` (structured output), `ToolCallingAgent` (native FC), `FlexibleAgent` (text parse), `HybridAgent` (2-phase), `PlanningAgent` (wraps another agent; under `run_loop` it is offered only the allowed tools and the system ones). `ClarificationTool` is a tool, not a variant
   - `run_loop()` — generic agent loop with 4-tier loop detection
   - `ToolFilter` — progressive discovery (keyword + fuzzy scoring)
 - **Session** (`feature = "session"`): `Session`, `LoopDetector` (4-tier), `MemoryContext`, hints, tasks, intent guard
@@ -158,7 +158,7 @@ gh release upload vX.Y.Z rust-code-macos-aarch64.tar.gz rust-code-macos-aarch64.
 | `crates/sgr-agent/src/evolution.rs` | Self-evolution engine: RunStats, scoring, session analysis, loop engine |
 | `crates/sgr-agent/src/benchmark.rs` | 5-task benchmark suite with scoring + comparison |
 | `crates/sgr-agent-tui/src/` | TUI shell: chat, picker, focus, command palette |
-| `crates/rc-cli/src/backend.rs` | SgrAction enum (27 tools), tool definitions, tool call mapping |
+| `crates/rc-cli/src/backend.rs` | SgrAction enum (28 tools), tool definitions, tool call mapping |
 | `crates/rc-cli/src/tools/` | Tool impls: bash, checkpoint, cost, delegate, editor, mcp, search, skills |
 | `crates/sgr-agent/src/swarm.rs` | SwarmManager — multi-agent orchestration |
 | `crates/sgr-agent/src/streaming.rs` | Streaming response support |

@@ -2,7 +2,7 @@
 name = "sgr-agent-tools"
 version = "0.4.2"
 edition = "2024"
-description = "14 reusable file-system tools for sgr-agent based AI agents"
+description = "16 reusable tools for sgr-agent based AI agents"
 license = "MIT"
 repository = "https://github.com/fortunto2/rust-code"
 keywords = ["llm", "agent", "tools", "filesystem"]

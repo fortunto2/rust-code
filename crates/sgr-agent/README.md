@@ -3,7 +3,7 @@
 [![Crates.io](https://img.shields.io/crates/v/sgr-agent)](https://crates.io/crates/sgr-agent)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Pure Rust LLM client + agent framework. Structured output, function calling, 14 file-system tools, parallel execution, 5 agent variants. Works on iOS, Android, WASM.
+Pure Rust LLM client + agent framework. Structured output, function calling, 16 reusable tools, parallel execution, 5 agent variants. Works on iOS, Android, WASM.
 
 ## Quick start
 
@@ -92,7 +92,7 @@ run_loop(&agent, &tools, &mut ctx, &mut messages, &LoopConfig::default(), |event
 | `oxide` | yes | OpenAI via [openai-oxide](https://crates.io/crates/openai-oxide) (Responses API, HTTP/2) |
 | `genai` | no | Multi-provider (Gemini, Anthropic, OpenRouter, Ollama) |
 | `agent` | no | Agent framework: Tool trait, ToolRegistry, agent loop, 5 variants |
-| **`tools`** | no | 14 file-system tools via [`sgr-agent-tools`](https://crates.io/crates/sgr-agent-tools) |
+| **`tools`** | no | Reusable tools via [`sgr-agent-tools`](https://crates.io/crates/sgr-agent-tools) |
 | **`tools-eval`** | no | + JavaScript eval (Boa engine) |
 | **`tools-shell`** | no | + shell command execution |
 | **`tools-patch`** | no | + Codex-compatible diff editing |
@@ -110,17 +110,17 @@ sgr-agent-core 0.2    <- Tool, FileBackend, AgentContext (typed store), ToolErro
     ^            ^        6 lightweight deps
 sgr-agent-tools  sgr-agent (this crate)
 0.4              LLM framework + parallel tool execution
-14 tools +       re-exports core + optional tools
+16 tools +       re-exports core + optional tools
 LocalFs + MockFs
 ```
 
 | Crate | Use for |
 |-------|---------|
 | [`sgr-agent-core`](https://crates.io/crates/sgr-agent-core) | Building tool crates, FileBackend impls |
-| [`sgr-agent-tools`](https://crates.io/crates/sgr-agent-tools) | 14 tools + LocalFs + MockFs |
+| [`sgr-agent-tools`](https://crates.io/crates/sgr-agent-tools) | 16 tools + LocalFs + MockFs |
 | `sgr-agent` (this) | Full framework: LLM clients, agent loop, tools |
 
-## Tools (14)
+## Tools (16)
 
 With `features = ["tools-all"]`:
 
@@ -133,6 +133,9 @@ With `features = ["tools-all"]`:
 | `ListTool` | observe | List directory |
 | `TreeTool` | observe | Directory tree |
 | `ReadAllTool` | observe | Batch read all files |
+| `CopyTool` | act | Copy a text file (line endings become `\n`) |
+| `PrependTool` | act | Prepend a header to a text file without retyping the body |
+| `UpdatePlanTool` | act | Task plan checklist, saved to `plan.md` |
 | `ShellTool` | act | Shell commands (timeout, workdir) |
 | `ApplyPatchTool` | act | Codex-compatible diff DSL |
 | `EvalTool` | compute | JavaScript via Boa engine |

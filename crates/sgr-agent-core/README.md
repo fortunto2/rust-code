@@ -84,7 +84,7 @@ Legacy `ctx.set("key", json_value)` / `ctx.get("key")` still works for compat.
 sgr-agent-core (this crate)  <- 6 lightweight deps
     ^              ^
 sgr-agent-tools    sgr-agent
-(14 tools +        (LLM framework, re-exports core + tools)
+(16 tools +        (LLM framework, re-exports core + tools)
  LocalFs + MockFs)
 ```
 

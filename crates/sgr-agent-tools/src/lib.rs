@@ -1,10 +1,11 @@
-//! sgr-agent-tools — 15 reusable file-system tools for sgr-agent based AI agents.
+//! sgr-agent-tools — 16 reusable tools for sgr-agent based AI agents.
 //!
-//! All tools are generic over [`FileBackend`] trait.
+//! The file tools are generic over the [`FileBackend`] trait.
 //!
-//! **Core (11):** ReadTool (+ indentation mode), WriteTool (JSON repair),
+//! **Core (13):** ReadTool (+ indentation mode), WriteTool (JSON repair),
 //! DeleteTool (batch), SearchTool (smart search), ListTool, TreeTool,
-//! ReadAllTool, CopyTool, MkDirTool, MoveTool, FindTool.
+//! ReadAllTool, CopyTool, PrependTool, MkDirTool, MoveTool, FindTool,
+//! UpdatePlanTool.
 //!
 //! **Optional:** EvalTool (feature `eval`), ShellTool (feature `shell`),
 //! ApplyPatchTool (feature `patch` — Codex-compatible diff DSL).
