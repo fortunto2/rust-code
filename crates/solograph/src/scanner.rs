@@ -77,17 +77,23 @@ pub fn scan_project(root: &Path) -> ProjectStats {
     }
 
     let mut langs: Vec<_> = lang_counts.into_iter().collect();
-    langs.sort_by(|a, b| b.1.cmp(&a.1));
+    langs.sort_by_key(|a| std::cmp::Reverse(a.1));
     stats.languages = langs;
 
     stats
 }
 
 /// Get tracked files from git. Returns None if not a git repo.
+///
+/// The repository is the one `root` is in. Inside a git hook of a linked worktree `GIT_DIR` is set, and
+/// git then takes `root` for the top of the tree: every path came back relative to the wrong folder.
 fn git_ls_files(root: &Path) -> Option<Vec<PathBuf>> {
     let output = std::process::Command::new("git")
         .args(["ls-files", "-z"])
         .current_dir(root)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
         .output()
         .ok()?;
 

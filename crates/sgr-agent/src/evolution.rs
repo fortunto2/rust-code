@@ -405,7 +405,7 @@ pub fn analyze_sessions(agent_home: &str, max_sessions: usize) -> Vec<SessionPat
             *error_types.entry(key).or_insert(0) += 1;
         }
         let mut sorted: Vec<_> = error_types.into_iter().collect();
-        sorted.sort_by(|a, b| b.1.cmp(&a.1));
+        sorted.sort_by_key(|a| std::cmp::Reverse(a.1));
 
         for (error_type, count) in sorted.into_iter().take(3) {
             if count > 2 {
@@ -434,7 +434,7 @@ pub fn analyze_sessions(agent_home: &str, max_sessions: usize) -> Vec<SessionPat
         });
     }
 
-    patterns.sort_by(|a, b| b.count.cmp(&a.count));
+    patterns.sort_by_key(|a| std::cmp::Reverse(a.count));
     patterns
 }
 

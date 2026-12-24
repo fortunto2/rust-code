@@ -285,7 +285,7 @@ impl MemoryContext {
             .map(|(label, content)| (priority(label), label.as_str(), content.as_str()))
             .collect();
         // Sort by priority descending — we'll drop from the end
-        indexed.sort_by(|a, b| b.0.cmp(&a.0));
+        indexed.sort_by_key(|a| std::cmp::Reverse(a.0));
 
         let max_chars = max_tokens * 4;
         let mut total_chars: usize = indexed.iter().map(|(_, l, c)| l.len() + c.len() + 10).sum();
@@ -305,7 +305,7 @@ impl MemoryContext {
         }
 
         // Restore original order for readability
-        indexed.sort_by(|a, b| b.0.cmp(&a.0));
+        indexed.sort_by_key(|a| std::cmp::Reverse(a.0));
         let sections: Vec<String> = indexed
             .iter()
             .map(|(_, label, content)| format!("## {}\n{}", label, content.trim()))

@@ -55,7 +55,7 @@ pub fn generate_repomap_with_limit(root: &Path, max_files: usize) -> String {
     }
 
     // Sort by score descending
-    ranked.sort_by(|a, b| b.score.cmp(&a.score));
+    ranked.sort_by_key(|a| std::cmp::Reverse(a.score));
     ranked.truncate(max_files);
 
     // Format output
@@ -146,7 +146,7 @@ pub fn generate_context_map(root: &Path, changed_files: &[String]) -> String {
         });
     }
 
-    ranked.sort_by(|a, b| b.score.cmp(&a.score));
+    ranked.sort_by_key(|a| std::cmp::Reverse(a.score));
 
     // --- Header ---
     let project_name = root

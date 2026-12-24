@@ -145,7 +145,7 @@ impl ApiRegistry {
                 all.push((name.clone(), r));
             }
         }
-        all.sort_by(|a, b| b.1.score.cmp(&a.1.score));
+        all.sort_by_key(|a| std::cmp::Reverse(a.1.score));
         all.truncate(limit);
         all
     }

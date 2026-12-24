@@ -148,7 +148,7 @@ pub fn load_skills_from_dir(dir: &Path) -> Vec<Skill> {
             skills.push(skill);
         }
     }
-    skills.sort_by(|a, b| b.priority.cmp(&a.priority));
+    skills.sort_by_key(|a| std::cmp::Reverse(a.priority));
     skills
 }
 
@@ -167,7 +167,7 @@ impl SkillRegistry {
 
     /// Create from a pre-loaded skill list.
     pub fn from_skills(mut skills: Vec<Skill>) -> Self {
-        skills.sort_by(|a, b| b.priority.cmp(&a.priority));
+        skills.sort_by_key(|a| std::cmp::Reverse(a.priority));
         Self { skills }
     }
 

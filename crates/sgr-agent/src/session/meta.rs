@@ -92,7 +92,7 @@ pub fn list_sessions(session_dir: &str) -> Vec<SessionMeta> {
         .filter(|e| e.path().extension().is_some_and(|ext| ext == "jsonl"))
         .filter_map(|e| SessionMeta::from_path(&e.path()))
         .collect();
-    sessions.sort_by(|a, b| b.created.cmp(&a.created));
+    sessions.sort_by_key(|a| std::cmp::Reverse(a.created));
     sessions
 }
 
