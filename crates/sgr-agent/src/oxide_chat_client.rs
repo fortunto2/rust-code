@@ -387,10 +387,7 @@ impl LlmClient for OxideChatClient {
             .completions()
             .create(req)
             .await
-            .map_err(|e| SgrError::Api {
-                status: 0,
-                body: e.to_string(),
-            })?;
+            .map_err(SgrError::from_oxide)?;
 
         let raw_text = response
             .choices
@@ -472,10 +469,7 @@ impl LlmClient for OxideChatClient {
             .completions()
             .create(req)
             .await
-            .map_err(|e| SgrError::Api {
-                status: 0,
-                body: e.to_string(),
-            })?;
+            .map_err(SgrError::from_oxide)?;
 
         if let Some(ref usage) = response.usage {
             let input = usage.prompt_tokens.unwrap_or(0);
@@ -537,10 +531,7 @@ impl LlmClient for OxideChatClient {
             .completions()
             .create(req)
             .await
-            .map_err(|e| SgrError::Api {
-                status: 0,
-                body: e.to_string(),
-            })?;
+            .map_err(SgrError::from_oxide)?;
 
         if let Some(ref usage) = response.usage {
             let input = usage.prompt_tokens.unwrap_or(0);
@@ -586,10 +577,7 @@ impl LlmClient for OxideChatClient {
             .completions()
             .create(req)
             .await
-            .map_err(|e| SgrError::Api {
-                status: 0,
-                body: e.to_string(),
-            })?;
+            .map_err(SgrError::from_oxide)?;
 
         tracing::info!(model = %response.model, "oxide_chat.complete");
 

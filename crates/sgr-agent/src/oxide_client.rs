@@ -223,10 +223,7 @@ impl OxideClient {
             .responses()
             .create(request)
             .await
-            .map_err(|e| SgrError::Api {
-                status: 0,
-                body: e.to_string(),
-            })
+            .map_err(SgrError::from_oxide)
     }
 
     /// Build a ResponseCreateRequest from messages + optional schema + optional chaining.

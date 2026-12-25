@@ -700,6 +700,27 @@ impl SgrError {
         SgrError::Api { status, body }
     }
 
+    /// An oxide failure, with the provider's `type` and `code` kept.
+    ///
+    /// oxide's `Display` is «API error (status 429): <message>»: the two
+    /// machine-readable fields are dropped, and they are the only place a
+    /// spent quota says so — OpenAI's own message is prose («You exceeded
+    /// your current quota…»). Without them `retry::is_exhausted_quota` never
+    /// matched, so a daily limit was retried: one question, 30 requests in
+    /// 120 s (measured 12 Nov 2026 against a proxy answering
+    /// `code: insufficient_quota`).
+    pub fn from_oxide(e: openai_oxide::OpenAIError) -> Self {
+        let mut body = e.to_string();
+        if let openai_oxide::OpenAIError::ApiError { type_, code, .. } = &e {
+            for (name, value) in [("type", type_), ("code", code)] {
+                if let Some(value) = value {
+                    body.push_str(&format!(" [{name}: {value}]"));
+                }
+            }
+        }
+        SgrError::Api { status: 0, body }
+    }
+
     /// Build error from HTTP status + body + headers, auto-detecting rate limits.
     pub fn from_response_parts(
         status: u16,

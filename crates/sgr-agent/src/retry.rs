@@ -419,6 +419,23 @@ mod tests {
             429,
             r#"{"error":{"type":"insufficient_quota","message":"insufficient_quota"}}"#.into()
         )));
+        // The shape a real provider sends: the message is prose, the code says it.
+        let spent = SgrError::from_oxide(openai_oxide::OpenAIError::ApiError {
+            status: 429,
+            message: "daily limit reached".into(),
+            type_: Some("quota".into()),
+            code: Some("insufficient_quota".into()),
+            request_id: None,
+        });
+        assert!(!is_retryable(&spent), "{spent}");
+        let busy = SgrError::from_oxide(openai_oxide::OpenAIError::ApiError {
+            status: 429,
+            message: "slow down".into(),
+            type_: Some("rate_limit_exceeded".into()),
+            code: None,
+            request_id: None,
+        });
+        assert!(is_retryable(&busy), "{busy}");
         let per_minute = r#"{"error":{"code":429,"details":[{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel"}]}}"#;
         assert!(is_retryable(&SgrError::Api {
             status: 429,
