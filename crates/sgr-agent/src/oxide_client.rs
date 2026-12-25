@@ -155,7 +155,7 @@ impl OxideClient {
         });
 
         Ok(Self {
-            client: OpenAI::with_config(client_config),
+            client: OpenAI::with_config(crate::same_host::SameHost::new(client_config)),
             model: config.model.clone(),
             temperature: Some(config.temp),
             max_tokens: config.max_tokens,

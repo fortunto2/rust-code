@@ -43,6 +43,7 @@ pub(crate) mod genai_client;
 
 // Oxide is the primary LLM backend (always compiled)
 pub mod oxide_client;
+mod same_host;
 pub use oxide_client::OxideClient;
 
 /// Shared helpers for building multimodal (text + image) content parts
