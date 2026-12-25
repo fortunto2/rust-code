@@ -134,6 +134,7 @@ enum CheckpointAction {
     /// Bring the files back to a checkpoint; the current state is saved as a new one first
     ///
     /// Files created since the checkpoint are removed. The branch and the staging area stay as they are.
+    /// Do not save files in an editor while it runs: an edit made in that moment can be lost.
     Restore {
         /// Checkpoint ID from `checkpoint list`
         id: usize,
