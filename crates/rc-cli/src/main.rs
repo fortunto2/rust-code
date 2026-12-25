@@ -135,6 +135,11 @@ enum CheckpointAction {
     ///
     /// Files created since the checkpoint are removed. The branch and the staging area stay as they are.
     /// Do not save files in an editor while it runs: an edit made in that moment can be lost.
+    ///
+    /// Fails and names the paths if some could not be put back or removed. Refuses, changing nothing,
+    /// when it would replace a file that git ignores now. Submodules and nested repositories are not
+    /// restored. Where git converts line endings (core.autocrlf, .gitattributes), a change of nothing
+    /// but those is not noticed.
     Restore {
         /// Checkpoint ID from `checkpoint list`
         id: usize,

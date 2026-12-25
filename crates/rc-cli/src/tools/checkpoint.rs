@@ -5,8 +5,15 @@
 //! Untracked files are included, ignored ones are not; of a nested repository or submodule only its
 //! commit is recorded. The refs belong to one git worktree, whose sessions share the numbering.
 //! Needs git 2.34 or newer.
+//!
+//! Known gaps, none of which loses a file:
+//! - where git converts line endings, a change of nothing but those is not seen, so not restored;
+//! - a file renamed only in the case of its letters, not with `git mv`, keeps its old name on macOS;
+//! - git settings inherited through the environment, beyond the ones cleared below, still apply;
+//! - an index left by a killed process with the same process id costs one checkpoint (logged).
 
 use anyhow::{Context, Result, bail};
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -84,31 +91,57 @@ fn restore_in(dir: &Path, id: usize) -> Result<String> {
     index
         .git(&["add", "-A", "--sparse"], None)
         .context("The current state cannot be saved, so nothing was restored")?;
-    let mut in_the_way = Vec::new();
+    let saved = index.git(&["ls-files", "-z"], None)?;
+    let saved: BTreeSet<&str> = saved.split_terminator('\0').collect();
+    let mut ignored = BTreeSet::new();
+    let mut repositories = Vec::new();
     let entries = repo.git(&["ls-tree", "-r", "-z", &target], None)?;
     for entry in entries.split_terminator('\0') {
         let (meta, path) = entry.split_once('\t').context("read git ls-tree")?;
-        // A path the checkpoint holds may be ignored by now: `add` skipped it, git would overwrite it.
+        if meta.contains(" commit ") {
+            repositories.push(path);
+        }
         if let Some(file) = repo.file_on_the_way_to(path) {
-            in_the_way.push(file);
+            // `add` skipped it, so it is ignored by now, and git would overwrite it.
+            if !saved.contains(file.as_str()) && !repo.has_other_name(&file, &saved) {
+                ignored.insert(file);
+            }
             continue;
         }
         // Git would delete the directory with the ignored files or the repository inside it.
-        let nested_repository = meta.contains(" commit ");
-        if !nested_repository && repo.root.join(path).is_dir() && index.misses_some_of(path)? {
+        let was_file = !meta.contains(" commit ");
+        if was_file && repo.root.join(path).is_dir() && index.misses_some_of(path)? {
             bail!(
                 "{path} was a file and is a directory now, with files that cannot be saved: \
                  move it away, then restore again"
             );
         }
     }
-    index.git(
-        &["update-index", "--add", "--replace", "-z", "--stdin"],
-        Some(&in_the_way.join("\0")),
-    )?;
+    if !ignored.is_empty() {
+        // Not saved either: an ignored file may hold a secret, and git objects outlive the file.
+        let ignored: Vec<String> = ignored.into_iter().collect();
+        bail!(
+            "Nothing was restored: it would replace files that git ignores now, and those are not \
+             saved. Move them away, then restore again:\n  {}",
+            ignored.join("\n  ")
+        );
+    }
+    // Git does not tell an empty submodule from one that is there.
+    let absent: Vec<&str> = repositories
+        .into_iter()
+        .filter(|path| !repo.root.join(path).join(".git").exists())
+        .collect();
+    let note = if absent.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nNested repositories are not restored. No checkout here:\n  {}",
+            absent.join("\n  ")
+        )
+    };
     let current = index.git(&["write-tree"], None)?;
     if current == target {
-        return Ok(format!("Already at checkpoint {id}"));
+        return Ok(format!("Already at checkpoint {id}{note}"));
     }
 
     repo.check_reversible(&current, &target)?;
@@ -122,11 +155,24 @@ fn restore_in(dir: &Path, id: usize) -> Result<String> {
             &[&read_tree[..], &[current.as_str(), target.as_str()]].concat(),
             None,
         )
-        .with_context(|| format!("Not restored; the state before is checkpoint {undo}"))?;
+        .with_context(|| {
+            format!("Not restored, or only in part; the state before is checkpoint {undo}")
+        })?;
     // Only now: the checkpoint being restored may itself be the oldest one.
     repo.prune();
+    // Git reports success even when it could not delete a file.
+    let left = index.not_restored(&current, &target).with_context(|| {
+        format!("Restored but not checked; the state before is checkpoint {undo}")
+    })?;
+    if !left.is_empty() {
+        let left: Vec<String> = left.into_iter().collect();
+        bail!(
+            "Checkpoint {id} is restored except for:\n  {}\nThe state before is checkpoint {undo}",
+            left.join("\n  ")
+        );
+    }
     Ok(format!(
-        "Restored checkpoint {id}; the state before it is checkpoint {undo}"
+        "Restored checkpoint {id}; the state before it is checkpoint {undo}{note}"
     ))
 }
 
@@ -242,6 +288,16 @@ impl Repo {
         }
     }
 
+    /// Whether one of `names` is the same file spelled in another case, as macOS allows.
+    fn has_other_name(&self, path: &str, names: &BTreeSet<&str>) -> bool {
+        let real = |name: &str| self.root.join(name).canonicalize().ok();
+        let lower = path.to_lowercase();
+        names
+            .iter()
+            .filter(|name| **name != path && name.to_lowercase() == lower)
+            .any(|name| real(name).is_some_and(|file| real(path) == Some(file)))
+    }
+
     /// The file at `path`, or the file standing where one of its directories should be.
     fn file_on_the_way_to(&self, path: &str) -> Option<String> {
         let mut steps: Vec<&Path> = Path::new(path).ancestors().collect();
@@ -314,8 +370,49 @@ impl<'a> TempIndex<'a> {
     fn misses_some_of(&self, directory: &str) -> Result<bool> {
         let others = self.git(&["ls-files", "--others", "-z", "--", directory], None)?;
         let saved = self.git(&["ls-files", "--stage", "-z", "--", directory], None)?;
-        let mut saved = saved.split_terminator('\0');
-        Ok(!others.is_empty() || saved.any(|entry| entry.starts_with("160000 ")))
+        // Nothing at all is known of a directory whose name differs in case.
+        let unknown = saved.is_empty()
+            && std::fs::read_dir(self.repo.root.join(directory))?
+                .next()
+                .is_some();
+        let nested = saved
+            .split_terminator('\0')
+            .any(|entry| entry.starts_with("160000 "));
+        Ok(!others.is_empty() || unknown || nested)
+    }
+
+    /// The paths that were not put back or removed when `target` was restored over `current`.
+    fn not_restored(&self, current: &str, target: &str) -> Result<BTreeSet<String>> {
+        // Not `-A`: where the checkpoint has no .gitignore that would store the files ignored so far.
+        self.git(&["add", "-u", "--sparse"], None)?;
+        let after = self.git(&["write-tree"], None)?;
+        let diff = ["diff-tree", "-r", "-z", "--no-renames"];
+        let missing = ["--name-only", target, after.as_str()];
+        let missing = self.git(&[&diff[..], &missing].concat(), None)?;
+        let mut left: BTreeSet<String> = missing.split_terminator('\0').map(String::from).collect();
+
+        let changed = self.git(&[&diff[..], &[current, target]].concat(), None)?;
+        let fields: Vec<&str> = changed.split_terminator('\0').collect();
+        let changed = || fields.chunks_exact(2).map(|entry| (entry[0], entry[1]));
+        let added: BTreeSet<&str> = changed()
+            .filter(|(meta, _)| meta.ends_with('A'))
+            .map(|(_, path)| path)
+            .collect();
+        for (meta, path) in changed() {
+            let was_repository = meta.starts_with(":160000");
+            let is_there = if was_repository {
+                self.repo.root.join(path).join(".git").exists()
+            } else {
+                self.repo.file_on_the_way_to(path).as_deref() == Some(path)
+            };
+            let stayed = meta.ends_with('D') && is_there && !self.repo.has_other_name(path, &added);
+            // Of a nested repository that is gone git makes an empty directory.
+            let empty_repository = !was_repository && meta[7..].starts_with(" 160000");
+            if stayed || empty_repository {
+                left.insert(path.to_string());
+            }
+        }
+        Ok(left)
     }
 
     fn git(&self, args: &[&str], stdin: Option<&str>) -> Result<String> {
@@ -594,32 +691,6 @@ mod tests {
         assert_eq!(s.read("dir/new"), None);
     }
 
-    #[test]
-    fn restore_saves_a_file_that_became_ignored() {
-        let s = Sandbox::new();
-        s.write("notes", "old");
-        s.write("deep/file", "old");
-        let id = s.checkpoint("x");
-        s.write(".gitignore", "notes\ndeep\n");
-        s.write("notes", "new");
-        // A file now stands where the checkpoint has a directory.
-        fs::remove_dir_all(s.0.join("deep")).unwrap();
-        s.write("deep", "new");
-
-        restore_in(&s.0, id).unwrap();
-
-        assert_eq!(s.read("notes").as_deref(), Some("old"));
-        assert_eq!(s.read("deep/file").as_deref(), Some("old"));
-        let undo = s.list()[0].id;
-        assert_eq!(s.at(undo, "notes"), "new");
-        assert_eq!(s.at(undo, "deep"), "new");
-
-        // `deep` is a directory again, and all of it is saved: the undo must work.
-        restore_in(&s.0, undo).unwrap();
-        assert_eq!(s.read("notes").as_deref(), Some("new"));
-        assert_eq!(s.read("deep").as_deref(), Some("new"));
-    }
-
     /// Makes `path` a repository of its own; with a commit if `committed`.
     fn nest_repository(s: &Sandbox, path: &str, committed: bool) {
         s.write(&format!("{path}/inside"), "committed");
@@ -630,6 +701,84 @@ mod tests {
             let commit = ["commit", "-q", "--no-gpg-sign", "-m", "inner"];
             git(&dir, &commit, None, None).unwrap();
         }
+    }
+
+    /// Whether the text got into the object store.
+    fn is_stored(s: &Sandbox, text: &str) -> bool {
+        let id = git(
+            &s.0,
+            &["hash-object", "--stdin"],
+            None,
+            Some(text.as_bytes()),
+        )
+        .unwrap();
+        git(&s.0, &["cat-file", "-e", &id], None, None).is_ok()
+    }
+
+    #[test]
+    fn restore_refuses_to_replace_a_file_that_is_ignored_now() {
+        let s = Sandbox::new();
+        s.write(".env", "placeholder");
+        s.write("deep/file", "old");
+        s.write("tracked", "work");
+        let id = s.checkpoint("x");
+        s.write(".gitignore", ".env\ndeep\n");
+        s.write(".env", "secret 1");
+        // A file now stands where the checkpoint has a directory.
+        fs::remove_dir_all(s.0.join("deep")).unwrap();
+        s.write("deep", "secret 2");
+        s.write("tracked", "later");
+
+        let error = restore_in(&s.0, id).unwrap_err().to_string();
+
+        assert!(error.ends_with("again:\n  .env\n  deep"), "{error}");
+        assert_eq!(s.read(".env").as_deref(), Some("secret 1"));
+        assert_eq!(s.read("deep").as_deref(), Some("secret 2"));
+        assert_eq!(s.read("tracked").as_deref(), Some("later"));
+        assert!(!is_stored(&s, "secret 1") && !is_stored(&s, "secret 2"));
+        assert_eq!(s.list().len(), 1);
+    }
+
+    #[test]
+    fn restore_does_not_store_what_was_ignored_until_then() {
+        let s = Sandbox::new();
+        s.write("tracked", "work");
+        let id = s.checkpoint("x");
+        s.write(".gitignore", ".env\n");
+        s.write(".env", "secret");
+        restore_in(&s.0, id).unwrap();
+        assert_eq!(s.read(".gitignore"), None);
+        assert_eq!(s.read(".env").as_deref(), Some("secret"));
+        assert!(!is_stored(&s, "secret"));
+    }
+
+    #[test]
+    fn a_directory_that_became_a_file_comes_back_and_can_be_undone() {
+        let s = Sandbox::new();
+        s.write("deep/file", "old");
+        let id = s.checkpoint("x");
+        fs::remove_dir_all(s.0.join("deep")).unwrap();
+        s.write("deep", "new");
+
+        restore_in(&s.0, id).unwrap();
+        assert_eq!(s.read("deep/file").as_deref(), Some("old"));
+
+        restore_in(&s.0, s.list()[0].id).unwrap();
+        assert_eq!(s.read("deep").as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn a_nested_repository_without_a_checkout_is_mentioned() {
+        let s = Sandbox::new();
+        nest_repository(&s, "inner", true);
+        let id = s.checkpoint("x");
+        assert!(!restore_in(&s.0, id).unwrap().contains("inner"));
+        // What `git submodule deinit` leaves behind: an empty directory git sees no change in.
+        s.git(&["add", "inner"]);
+        fs::remove_dir_all(s.0.join("inner")).unwrap();
+        fs::create_dir(s.0.join("inner")).unwrap();
+        let message = restore_in(&s.0, id).unwrap();
+        assert!(message.contains("No checkout here:\n  inner"), "{message}");
     }
 
     #[test]
@@ -660,20 +809,72 @@ mod tests {
     #[test]
     fn nested_repositories_keep_their_own_work() {
         let s = Sandbox::new();
-        nest_repository(&s, "before", true);
+        nest_repository(&s, "kept", true);
+        nest_repository(&s, "gone", true);
         s.write("tracked", "work");
         let id = s.checkpoint("x");
+        fs::remove_dir_all(s.0.join("gone")).unwrap();
         nest_repository(&s, "since", true);
-        s.write("before/inside", "uncommitted");
+        s.write("kept/inside", "uncommitted");
         s.write("since/inside", "uncommitted");
         s.write("tracked", "later");
+
+        // They are left alone, and the ones that differ from the checkpoint are named.
+        let error = restore_in(&s.0, id).unwrap_err().to_string();
+
+        assert!(error.contains("except for:\n  gone\n  since\n"), "{error}");
+        assert_eq!(s.read("tracked").as_deref(), Some("work"));
+        assert_eq!(s.read("kept/inside").as_deref(), Some("uncommitted"));
+        assert_eq!(s.read("since/inside").as_deref(), Some("uncommitted"));
+        assert!(s.0.join("since/.git").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_cannot_be_removed_is_named() {
+        use std::os::unix::fs::PermissionsExt;
+        for ignored_by_the_checkpoint in [false, true] {
+            let s = Sandbox::new();
+            if ignored_by_the_checkpoint {
+                s.write(".gitignore", "locked\n");
+            }
+            s.write("tracked", "work");
+            let id = s.checkpoint("x");
+            s.write(".gitignore", "");
+            s.write("tracked", "later");
+            s.write("locked/new", "new");
+            let locked = s.0.join("locked");
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+            // Root may write anywhere, so there is nothing to see.
+            let root = fs::write(locked.join("probe"), "").is_ok();
+
+            let result = restore_in(&s.0, id);
+
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+            if root {
+                return;
+            }
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains("except for:\n  locked/new\n"), "{error}");
+            assert!(error.contains("checkpoint 2"), "{error}");
+            assert_eq!(s.read("tracked").as_deref(), Some("work"));
+        }
+    }
+
+    #[test]
+    fn a_name_that_differs_only_in_case_loses_no_file() {
+        let s = Sandbox::new();
+        s.write("tracked", "work");
+        s.write("sub/file", "work");
+        s.git(&["add", "sub"]);
+        let id = s.checkpoint("x");
+        s.git(&["mv", "tracked", "Tracked"]);
+        s.git(&["mv", "sub/file", "sub/File"]);
 
         restore_in(&s.0, id).unwrap();
 
         assert_eq!(s.read("tracked").as_deref(), Some("work"));
-        assert_eq!(s.read("before/inside").as_deref(), Some("uncommitted"));
-        assert_eq!(s.read("since/inside").as_deref(), Some("uncommitted"));
-        assert!(s.0.join("since/.git").exists());
+        assert_eq!(s.read("sub/file").as_deref(), Some("work"));
     }
 
     #[test]
