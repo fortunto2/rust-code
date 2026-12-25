@@ -109,6 +109,35 @@ enum Commands {
         #[command(subcommand)]
         action: TaskAction,
     },
+    /// Undo the agent's changes: list checkpoints and restore one
+    ///
+    /// Before each action that can change files, the agent saves the working tree in the local git
+    /// repository, apart from your branches, staging area and stash. The last 100 are kept.
+    ///
+    /// Untracked files are saved too: a secret in a file that .gitignore does not name stays in the
+    /// object store after you delete the file. `git push` does not send checkpoints, `git push
+    /// --mirror` does.
+    ///
+    /// Not saved: ignored files, changes inside submodules or nested repositories, and files outside
+    /// the repository, also when they are reached through a symlink.
+    #[command(verbatim_doc_comment)]
+    Checkpoint {
+        #[command(subcommand)]
+        action: CheckpointAction,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum CheckpointAction {
+    /// List checkpoints, newest first
+    List,
+    /// Bring the files back to a checkpoint; the current state is saved as a new one first
+    ///
+    /// Files created since the checkpoint are removed. The branch and the staging area stay as they are.
+    Restore {
+        /// Checkpoint ID from `checkpoint list`
+        id: usize,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1117,6 +1146,27 @@ fn run_task_command(action: TaskAction) -> Result<()> {
     Ok(())
 }
 
+fn run_checkpoint_command(action: CheckpointAction) -> Result<()> {
+    match action {
+        CheckpointAction::List => {
+            let checkpoints = tools::list_checkpoints()?;
+            if checkpoints.is_empty() {
+                println!("No checkpoints in this worktree.");
+                return Ok(());
+            }
+            println!("Checkpoints ({}):\n", checkpoints.len());
+            for c in &checkpoints {
+                println!("  \x1b[1m{:>4}\x1b[0m  {}  ({})", c.id, c.label, c.age);
+            }
+            println!("\nRestore: rust-code checkpoint restore <id>");
+        }
+        CheckpointAction::Restore { id } => {
+            println!("\x1b[32m✓\x1b[0m {}", tools::restore_checkpoint(id)?);
+        }
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
@@ -1141,6 +1191,7 @@ async fn main() -> Result<()> {
             Commands::Doctor { fix } => run_doctor(fix).await,
             Commands::Setup => run_setup().await,
             Commands::Task { action } => run_task_command(action),
+            Commands::Checkpoint { action } => run_checkpoint_command(action),
         };
     }
 

@@ -84,6 +84,17 @@ rust-code skills add tavily-ai/skills/web-search
 
 Installed skills are injected into the agent context automatically.
 
+### Checkpoints
+
+Before each action that can change files, the agent saves the working tree in the local git repository. Your files, staging area, branch and stash are not touched.
+
+```bash
+rust-code checkpoint list
+rust-code checkpoint restore 12   # the current state is saved first, so this can be undone
+```
+
+Untracked files are saved too, so a secret in a file that `.gitignore` does not name stays in the object store. `rust-code checkpoint --help` says what is not saved.
+
 ### MCP (Model Context Protocol)
 
 Connect external tool servers by adding `.mcp.json` in your project or home directory:
