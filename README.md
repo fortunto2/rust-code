@@ -152,6 +152,12 @@ model    = "llama-3.3-70b-versatile"   # set the current Groq model id
 ```
 
 ```toml
+# ~/.rust-code/config.toml — GreenPT EU (uses $GREENPT_API_KEY)
+provider = "greenpt"
+model    = "deepseek-v4.1-flash-1214"   # or "glm-5.4" with API credits
+```
+
+```toml
 # ~/.rust-code/config.toml — generic OpenAI-compatible endpoint that isn't in the table
 model = "llama-3.1-8b-instruct"
 api_key = "sk-no-key-required"    # most local servers ignore it, but a value must be set
@@ -175,6 +181,7 @@ Known providers with auto-filled defaults:
 
 | `provider` | `base_url` | env var(s) |
 |---|---|---|
+| `greenpt` | `https://api.greenpt.ai/v1` | `GREENPT_API_KEY` |
 | `groq` | `https://api.groq.com/openai/v1` | `GROQ_API_KEY` |
 | `cerebras` | `https://api.cerebras.ai/v1` | `CEREBRAS_API_KEY` |
 | `deepinfra` | `https://api.deepinfra.com/v1/openai` | `DEEPINFRA_TOKEN` / `DEEPINFRA_API_KEY` |

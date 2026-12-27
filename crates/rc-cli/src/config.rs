@@ -211,8 +211,8 @@ impl Config {
                 // base_url + token only; if model is missing the function returns None and
                 // main prints the no-provider error.
                 Some(
-                    "groq" | "cerebras" | "deepinfra" | "together" | "fireworks" | "openrouter"
-                    | "cloudflare" | "cloudflare-gateway",
+                    "greenpt" | "groq" | "cerebras" | "deepinfra" | "together" | "fireworks"
+                    | "openrouter" | "cloudflare" | "cloudflare-gateway",
                 ) => None,
                 _ => {
                     // No provider specified — detect from available env vars
@@ -264,6 +264,7 @@ impl Config {
 
         // Hosted OpenAI-compatible inference providers — (base_url, env-var candidates).
         let hosted: Option<(&'static str, &'static [&'static str])> = match provider {
+            Some("greenpt") => Some(("https://api.greenpt.ai/v1", &["GREENPT_API_KEY"])),
             Some("groq") => Some(("https://api.groq.com/openai/v1", &["GROQ_API_KEY"])),
             Some("cerebras") => Some(("https://api.cerebras.ai/v1", &["CEREBRAS_API_KEY"])),
             Some("deepinfra") => Some((
@@ -537,6 +538,7 @@ mod tests {
     #[test]
     fn hosted_providers_read_env_var_and_build_endpoint() {
         let cases = [
+            ("greenpt", "GREENPT_API_KEY", "https://api.greenpt.ai/v1"),
             ("groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1"),
             ("cerebras", "CEREBRAS_API_KEY", "https://api.cerebras.ai/v1"),
             (
@@ -603,6 +605,7 @@ mod tests {
     #[test]
     fn hosted_providers_have_no_default_model() {
         for provider in [
+            "greenpt",
             "groq",
             "cerebras",
             "deepinfra",
