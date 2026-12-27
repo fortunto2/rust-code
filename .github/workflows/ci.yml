@@ -69,8 +69,21 @@ jobs:
       # --dry-run does not check for it.
       - name: Verify the publish chain
         run: |
+          # Versions not on crates.io yet are verified together, as one release would publish them.
+          # The rest are verified alone against crates.io, which is what catches a missing bump.
+          pending=()
           for crate in sgr-agent-core sgr-agent-tools sgr-agent sgr-agent-tui solograph rust-code; do
-            echo "::group::dry-run $crate"
-            env -u CI cargo publish -p "$crate" --dry-run --allow-dirty
-            echo "::endgroup::"
+            version=$(cargo metadata --no-deps --format-version 1 | jq -r --arg c "$crate" '.packages[] | select(.name == $c) | .version')
+            code=$(curl -sIL -o /dev/null -w '%{http_code}' "https://static.crates.io/crates/$crate/$crate-$version.crate")
+            case "$code" in
+              200) echo "::group::dry-run $crate $version (published)"
+                   env -u CI cargo publish -p "$crate" --dry-run --allow-dirty
+                   echo "::endgroup::" ;;
+              403|404) pending+=(-p "$crate") ;;
+              *) echo "crates.io answered $code for $crate $version"; exit 1 ;;
+            esac
           done
+          if [ ${#pending[@]} -gt 0 ]; then
+            echo "together: ${pending[*]}"
+            env -u CI cargo publish --dry-run --allow-dirty "${pending[@]}"
+          fi
