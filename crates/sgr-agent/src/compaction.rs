@@ -545,21 +545,22 @@ mod tests {
         use crate::session::Session;
         use crate::session::simple::{SimpleMsg, SimpleRole};
 
-        fn make_session() -> Session<SimpleMsg> {
-            let dir = std::env::temp_dir().join("sgr_compact_session_test");
-            let _ = std::fs::remove_dir_all(&dir);
-            Session::new(dir.to_str().unwrap(), 100).unwrap()
+        /// A folder per test: a shared one was deleted by whichever test ended first.
+        fn make_session() -> (Session<SimpleMsg>, tempfile::TempDir) {
+            let dir = tempfile::tempdir().unwrap();
+            (
+                Session::new(dir.path().to_str().unwrap(), 100).unwrap(),
+                dir,
+            )
         }
 
         #[test]
         fn estimate_session_tokens_basic() {
-            let mut session = make_session();
+            let (mut session, _dir) = make_session();
             session.push(SimpleRole::User, "Hello world".into()); // 11 chars → 3
             session.push(SimpleRole::Assistant, "Hi there".into()); // 8 chars → 3
             let est = Compactor::estimate_session_tokens(&session);
             assert!(est > 0 && est < 100);
-            let dir = std::env::temp_dir().join("sgr_compact_session_test");
-            let _ = std::fs::remove_dir_all(&dir);
         }
 
         #[tokio::test]
@@ -594,7 +595,7 @@ mod tests {
                 }
             }
 
-            let mut session = make_session();
+            let (mut session, _dir) = make_session();
             session.push(SimpleRole::User, "short msg".into());
             let compactor = Compactor::new(100_000);
             let result = compactor
@@ -602,8 +603,6 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(result, 0);
-            let dir = std::env::temp_dir().join("sgr_compact_session_test");
-            let _ = std::fs::remove_dir_all(&dir);
         }
 
         #[tokio::test]
@@ -638,7 +637,7 @@ mod tests {
                 }
             }
 
-            let mut session = make_session();
+            let (mut session, _dir) = make_session();
             session.push(SimpleRole::System, "system prompt".into());
             session.push(SimpleRole::User, "initial task".into());
             for i in 0..6 {
@@ -665,9 +664,6 @@ mod tests {
             assert!(session.messages()[2].content().contains("auth module"));
             assert_eq!(session.messages()[3].content(), "final");
             assert_eq!(session.messages()[4].content(), "done");
-
-            let dir = std::env::temp_dir().join("sgr_compact_session_test");
-            let _ = std::fs::remove_dir_all(&dir);
         }
 
         #[tokio::test]
@@ -716,7 +712,7 @@ mod tests {
                 }
             }
 
-            let mut session = make_session();
+            let (mut session, _dir) = make_session();
             session.push(SimpleRole::System, "system".into());
             session.push(SimpleRole::User, "initial".into());
             // Simulate a prior compacted block in the middle
@@ -750,9 +746,6 @@ mod tests {
                 "should send prior summary to LLM"
             );
             assert!(session.messages()[2].content().contains("<compacted"));
-
-            let dir = std::env::temp_dir().join("sgr_compact_session_test");
-            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 }

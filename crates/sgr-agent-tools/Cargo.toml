@@ -1,6 +1,6 @@
 [package]
 name = "sgr-agent-tools"
-version = "0.4.2"
+version = "0.4.3"
 edition = "2024"
 description = "16 reusable tools for sgr-agent based AI agents"
 license = "MIT"

@@ -247,10 +247,14 @@ impl GenaiClient {
                                 .as_deref()
                                 .unwrap_or("unknown")
                                 .to_string();
-                            chat_msgs.push(ChatMessage::from(ToolResponse {
-                                call_id,
-                                content: tool_msg.content.clone().into(),
-                            }));
+                            // Gemini matches a response by the function's name, not by the call id.
+                            let call = msg.tool_calls.iter().find(|tc| tc.id == call_id);
+                            let mut response =
+                                ToolResponse::new(call_id.as_str(), tool_msg.content.as_str());
+                            if let Some(call) = call {
+                                response = response.with_fn_name(call.name.as_str());
+                            }
+                            chat_msgs.push(ChatMessage::from(response));
                             i += 1;
                         }
                     } else {
@@ -267,10 +271,10 @@ impl GenaiClient {
                             .as_deref()
                             .unwrap_or("unknown")
                             .to_string();
-                        chat_msgs.push(ChatMessage::from(ToolResponse {
+                        chat_msgs.push(ChatMessage::from(ToolResponse::new(
                             call_id,
-                            content: tool_msg.content.clone().into(),
-                        }));
+                            tool_msg.content.as_str(),
+                        )));
                         i += 1;
                     }
                 }
@@ -654,6 +658,13 @@ mod tests {
         assert_eq!(req.messages.len(), 4);
         assert_eq!(req.messages[2].role, ChatRole::Tool);
         assert_eq!(req.messages[3].role, ChatRole::Tool);
+        // Gemini needs the function's name on each response, not only the call id.
+        let names: Vec<_> = req.messages[2..]
+            .iter()
+            .flat_map(|m| m.content.tool_responses())
+            .map(|r| (r.call_id.as_str(), r.fn_name.as_deref()))
+            .collect();
+        assert_eq!(names, [("c1", Some("a")), ("c2", Some("b"))]);
     }
 
     #[test]
